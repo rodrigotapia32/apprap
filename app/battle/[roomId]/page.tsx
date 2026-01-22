@@ -78,7 +78,26 @@ export default function BattlePage() {
         body: JSON.stringify({}),
       })
 
+      if (!addUserResponse.ok) {
+        const errorData = await addUserResponse.json()
+        console.error('Error agregando usuario:', errorData)
+        
+        if (addUserResponse.status === 404) {
+          alert('Sala no encontrada. La sala puede haber expirado.')
+        } else if (addUserResponse.status === 400) {
+          alert(errorData.message || 'La sala está llena o no se pudo agregar el usuario.')
+        } else {
+          alert('Error al conectar a la sala. Intenta de nuevo.')
+        }
+        
+        router.push('/')
+        return
+      }
+
       const addUserData = await addUserResponse.json()
+      if (!addUserData.userId) {
+        throw new Error('No se recibió userId del servidor')
+      }
       setUserId(addUserData.userId)
 
       // Inicializar componentes

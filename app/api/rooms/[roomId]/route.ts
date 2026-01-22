@@ -40,23 +40,72 @@ export async function POST(
   { params }: { params: { roomId: string } }
 ) {
   try {
-    const body = await request.json()
+    // Manejar body vacío o mal formado
+    let body: any = {}
+    try {
+      const contentType = request.headers.get('content-type')
+      if (contentType?.includes('application/json')) {
+        body = await request.json()
+      }
+    } catch (parseError) {
+      // Si el body está vacío o no es JSON válido, usar valores por defecto
+      console.log('Body vacío o inválido, usando valores por defecto')
+    }
+
     const userId = body.userId || `user_${Date.now()}_${Math.random()}`
+    
+    // Verificar que la sala existe primero
+    const room = getRoom(params.roomId)
+    if (!room) {
+      return NextResponse.json(
+        { 
+          error: 'Sala no encontrada',
+          roomId: params.roomId,
+          message: 'La sala no existe o ha expirado'
+        },
+        { status: 404 }
+      )
+    }
+
+    // Verificar si la sala está llena
+    if (room.users.length >= 2) {
+      return NextResponse.json(
+        { 
+          error: 'Sala llena',
+          roomId: params.roomId,
+          userCount: room.users.length,
+          message: 'La sala ya tiene 2 usuarios'
+        },
+        { status: 400 }
+      )
+    }
     
     const success = addUserToRoom(params.roomId, userId)
     
     if (!success) {
       return NextResponse.json(
-        { error: 'Sala no encontrada o llena' },
+        { 
+          error: 'No se pudo agregar el usuario',
+          roomId: params.roomId,
+          userId
+        },
         { status: 400 }
       )
     }
     
-    return NextResponse.json({ success: true, userId })
+    return NextResponse.json({ 
+      success: true, 
+      userId,
+      roomId: params.roomId,
+      userCount: room.users.length
+    })
   } catch (error) {
     console.error('Error agregando usuario:', error)
     return NextResponse.json(
-      { error: 'Error al agregar usuario' },
+      { 
+        error: 'Error al agregar usuario',
+        message: error instanceof Error ? error.message : 'Error desconocido'
+      },
       { status: 500 }
     )
   }
