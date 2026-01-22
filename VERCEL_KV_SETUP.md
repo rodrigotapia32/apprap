@@ -10,22 +10,45 @@ Vercel KV (Redis) es necesario para persistir las salas entre invocaciones de fu
 
 ### 1. Crear Base de Datos KV en Vercel
 
+**IMPORTANTE**: KV ahora está disponible a través del **Marketplace**, no como opción integrada. Verás un banner que dice "KV and Postgres are now available through the Marketplace".
+
+**Opción 1: Redis del Marketplace (Recomendado)**
+
 1. Ve a tu proyecto en [Vercel Dashboard](https://vercel.com/dashboard)
 2. Navega a la pestaña **Storage**
 3. Haz clic en **Create Database**
-4. Selecciona **KV** (Redis)
-5. Elige el plan (el plan gratuito es suficiente para empezar)
-6. Crea la base de datos
+4. En la sección **"Marketplace Database Providers"**, busca **Redis** (dice "Serverless Redis")
+5. Haz clic en **Create** en la opción **Redis**
+6. Sigue el proceso de configuración
+7. Elige el plan (el plan gratuito es suficiente para empezar)
+8. Crea la base de datos
+
+**Opción 2: Upstash Redis (Alternativa con mejor plan gratuito)**
+
+1. En la misma pantalla del Marketplace, busca **Upstash**
+2. Haz clic en la flecha (→) junto a Upstash
+3. Selecciona **Redis** cuando te pregunte qué tipo de base de datos crear
+4. Sigue el proceso de configuración
+5. Upstash ofrece 10,000 comandos/día gratis (más que Vercel KV)
+
+**Nota**: Ambas opciones funcionan con el código actual. El código detecta automáticamente las variables de entorno de Redis.
 
 ### 2. Configurar Variables de Entorno
 
 Vercel automáticamente agregará las siguientes variables de entorno a tu proyecto:
 
-- `KV_REST_API_URL` - URL de la API REST de KV
+**Para Redis del Marketplace:**
+- `KV_REST_API_URL` - URL de la API REST de Redis
 - `KV_REST_API_TOKEN` - Token de autenticación
 - `KV_REST_API_READ_ONLY_TOKEN` - Token de solo lectura (opcional)
 
+**Para Upstash Redis:**
+- `UPSTASH_REDIS_REST_URL` - URL de la API REST
+- `UPSTASH_REDIS_REST_TOKEN` - Token de autenticación
+
 **Nota:** Estas variables se configuran automáticamente en producción. No necesitas hacer nada adicional.
+
+**IMPORTANTE**: Si usas Upstash, necesitaremos actualizar el código para usar las variables de Upstash. Por ahora, usa **Redis del Marketplace** para que funcione inmediatamente.
 
 ### 3. Para Desarrollo Local
 
