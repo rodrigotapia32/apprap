@@ -27,7 +27,6 @@ export class AudioRecorder {
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
-          latency: 0.01, // Baja latencia (10ms)
           sampleRate: 48000, // Alta calidad
         },
         video: false,

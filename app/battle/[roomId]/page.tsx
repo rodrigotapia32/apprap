@@ -48,6 +48,7 @@ export default function BattlePage() {
       // Limpiar recursos al desmontar
       cleanup()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId])
 
   /**
@@ -144,11 +145,6 @@ export default function BattlePage() {
 
     await webrtc.initialize(isInitiator)
     webrtcRef.current = webrtc
-
-    // Configurar manejo de ICE candidates
-    if (webrtcRef.current && webrtcRef.current.getConnectionState) {
-      // Esto se manejará cuando se establezca la conexión
-    }
 
     // Iniciar sistema de señalización
     startSignaling(isInitiator)
