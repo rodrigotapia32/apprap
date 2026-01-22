@@ -19,7 +19,7 @@ export async function POST(
       )
     }
 
-    addSignaling(params.roomId, userId, {
+    await addSignaling(params.roomId, userId, {
       type,
       data,
       from: userId,
@@ -55,7 +55,7 @@ export async function GET(
       )
     }
 
-    const signals = getSignaling(
+    const signals = await getSignaling(
       params.roomId,
       userId,
       since ? parseInt(since) : undefined
@@ -83,7 +83,7 @@ export async function DELETE(
     const userId = searchParams.get('userId')
 
     if (userId) {
-      clearSignaling(params.roomId, userId)
+      await clearSignaling(params.roomId, userId)
     }
 
     return NextResponse.json({ success: true })

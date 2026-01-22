@@ -6,7 +6,7 @@ import { createRoom, getRoom } from '@/lib/roomManager'
  */
 export async function POST(request: NextRequest) {
   try {
-    const roomId = createRoom()
+    const roomId = await createRoom()
     return NextResponse.json({ roomId, success: true })
   } catch (error) {
     console.error('Error creando sala:', error)
@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
       )
     }
     
-    const room = getRoom(roomId)
+    const room = await getRoom(roomId)
     
     if (!room) {
       return NextResponse.json(

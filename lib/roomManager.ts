@@ -1,7 +1,9 @@
 /**
- * Gestor de salas en memoria
- * En producción, esto debería usar Redis o una base de datos
+ * Gestor de salas usando Vercel KV (Redis)
+ * Persiste datos entre invocaciones de funciones serverless
  */
+
+import { kv, isKVConfigured } from './kv'
 
 interface SignalingData {
   type: 'offer' | 'answer' | 'ice-candidate'
@@ -15,93 +17,152 @@ interface Room {
   users: string[]
   createdAt: number
   lastActivity: number
-  signaling: Map<string, SignalingData[]> // userId -> signals
+  signaling: Record<string, SignalingData[]> // userId -> signals (serializable)
 }
 
-// Almacenamiento en memoria (se reinicia en cada deploy)
-const rooms = new Map<string, Room>()
-
-// Limpiar salas inactivas cada 5 minutos
-const CLEANUP_INTERVAL = 5 * 60 * 1000
+// Fallback a memoria si KV no está configurado
+const memoryRooms = new Map<string, Room>()
 const ROOM_TIMEOUT = 30 * 60 * 1000 // 30 minutos
 
-setInterval(() => {
-  const now = Date.now()
-  for (const [id, room] of rooms.entries()) {
-    if (now - room.lastActivity > ROOM_TIMEOUT) {
-      rooms.delete(id)
-    }
+/**
+ * Obtiene el prefijo de la clave para una sala
+ */
+function getRoomKey(roomId: string): string {
+  return `room:${roomId}`
+}
+
+/**
+ * Obtiene el prefijo de la clave para señales de señalización
+ */
+function getSignalingKey(roomId: string, userId: string): string {
+  return `signaling:${roomId}:${userId}`
+}
+
+/**
+ * Verifica si debemos usar KV o memoria
+ */
+async function shouldUseKV(): Promise<boolean> {
+  try {
+    return await isKVConfigured()
+  } catch {
+    return false
   }
-}, CLEANUP_INTERVAL)
+}
 
 /**
  * Crea una nueva sala
  */
-export function createRoom(): string {
+export async function createRoom(): Promise<string> {
   const id = generateRoomId()
   const room: Room = {
     id,
     users: [],
     createdAt: Date.now(),
     lastActivity: Date.now(),
-    signaling: new Map(),
+    signaling: {},
   }
-  rooms.set(id, room)
+
+  if (await shouldUseKV()) {
+    await kv.set(getRoomKey(id), room, { ex: Math.floor(ROOM_TIMEOUT / 1000) })
+  } else {
+    memoryRooms.set(id, room)
+  }
+
   return id
 }
 
 /**
  * Crea una sala con un ID específico (útil cuando la sala no existe en esta instancia)
  */
-export function createRoomWithId(roomId: string): Room | null {
+export async function createRoomWithId(roomId: string): Promise<Room | null> {
   // Verificar que el ID sea válido
   if (roomId.length !== 6 || !/^[A-Z0-9]+$/.test(roomId)) {
     return null
   }
-  
-  // Si la sala ya existe, retornarla
-  const existingRoom = rooms.get(roomId)
-  if (existingRoom) {
-    return existingRoom
+
+  if (await shouldUseKV()) {
+    // Verificar si la sala ya existe
+    const existing = await kv.get<Room>(getRoomKey(roomId))
+    if (existing) {
+      return existing
+    }
+
+    // Crear nueva sala
+    const room: Room = {
+      id: roomId,
+      users: [],
+      createdAt: Date.now(),
+      lastActivity: Date.now(),
+      signaling: {},
+    }
+    await kv.set(getRoomKey(roomId), room, { ex: Math.floor(ROOM_TIMEOUT / 1000) })
+    return room
+  } else {
+    // Modo memoria
+    const existing = memoryRooms.get(roomId)
+    if (existing) {
+      return existing
+    }
+
+    const room: Room = {
+      id: roomId,
+      users: [],
+      createdAt: Date.now(),
+      lastActivity: Date.now(),
+      signaling: {},
+    }
+    memoryRooms.set(roomId, room)
+    return room
   }
-  
-  // Crear nueva sala con el ID especificado
-  const room: Room = {
-    id: roomId,
-    users: [],
-    createdAt: Date.now(),
-    lastActivity: Date.now(),
-    signaling: new Map(),
-  }
-  rooms.set(roomId, room)
-  return room
 }
 
 /**
  * Obtiene el estado de una sala
  */
-export function getRoom(roomId: string): Room | null {
-  const room = rooms.get(roomId)
-  if (room) {
-    room.lastActivity = Date.now()
+export async function getRoom(roomId: string): Promise<Room | null> {
+  if (await shouldUseKV()) {
+    const room = await kv.get<Room>(getRoomKey(roomId))
+    if (room) {
+      // Actualizar lastActivity y guardar
+      room.lastActivity = Date.now()
+      await kv.set(getRoomKey(roomId), room, { ex: Math.floor(ROOM_TIMEOUT / 1000) })
+    }
+    return room
+  } else {
+    const room = memoryRooms.get(roomId)
+    if (room) {
+      room.lastActivity = Date.now()
+    }
+    return room || null
   }
-  return room || null
+}
+
+/**
+ * Guarda una sala (helper interno)
+ */
+async function saveRoom(room: Room): Promise<void> {
+  if (await shouldUseKV()) {
+    await kv.set(getRoomKey(room.id), room, { ex: Math.floor(ROOM_TIMEOUT / 1000) })
+  } else {
+    memoryRooms.set(room.id, room)
+  }
 }
 
 /**
  * Agrega un usuario a una sala
  */
-export function addUserToRoom(roomId: string, userId: string): boolean {
-  const room = rooms.get(roomId)
+export async function addUserToRoom(roomId: string, userId: string): Promise<boolean> {
+  const room = await getRoom(roomId)
   if (!room) return false
-  
+
   if (room.users.length >= 2) {
     return false // Sala llena
   }
-  
+
   if (!room.users.includes(userId)) {
     room.users.push(userId)
     room.lastActivity = Date.now()
+    await saveRoom(room)
   }
   return true
 }
@@ -109,15 +170,21 @@ export function addUserToRoom(roomId: string, userId: string): boolean {
 /**
  * Remueve un usuario de una sala
  */
-export function removeUserFromRoom(roomId: string, userId: string): void {
-  const room = rooms.get(roomId)
+export async function removeUserFromRoom(roomId: string, userId: string): Promise<void> {
+  const room = await getRoom(roomId)
   if (room) {
     room.users = room.users.filter(id => id !== userId)
     room.lastActivity = Date.now()
-    
+
     // Eliminar sala si está vacía
     if (room.users.length === 0) {
-      rooms.delete(roomId)
+      if (await shouldUseKV()) {
+        await kv.del(getRoomKey(roomId))
+      } else {
+        memoryRooms.delete(roomId)
+      }
+    } else {
+      await saveRoom(room)
     }
   }
 }
@@ -125,15 +192,15 @@ export function removeUserFromRoom(roomId: string, userId: string): void {
 /**
  * Almacena una señal de señalización WebRTC
  */
-export function addSignaling(roomId: string, userId: string, signal: SignalingData): void {
-  const room = rooms.get(roomId)
+export async function addSignaling(roomId: string, userId: string, signal: SignalingData): Promise<void> {
+  const room = await getRoom(roomId)
   if (!room) return
 
-  if (!room.signaling.has(userId)) {
-    room.signaling.set(userId, [])
+  if (!room.signaling[userId]) {
+    room.signaling[userId] = []
   }
 
-  const signals = room.signaling.get(userId)!
+  const signals = room.signaling[userId]
   signals.push(signal)
   room.lastActivity = Date.now()
 
@@ -141,19 +208,21 @@ export function addSignaling(roomId: string, userId: string, signal: SignalingDa
   if (signals.length > 50) {
     signals.shift()
   }
+
+  await saveRoom(room)
 }
 
 /**
  * Obtiene señales de señalización para un usuario
  */
-export function getSignaling(roomId: string, userId: string, since?: number): SignalingData[] {
-  const room = rooms.get(roomId)
+export async function getSignaling(roomId: string, userId: string, since?: number): Promise<SignalingData[]> {
+  const room = await getRoom(roomId)
   if (!room) return []
 
   const allSignals: SignalingData[] = []
-  
+
   // Obtener señales de otros usuarios
-  for (const [otherUserId, signals] of room.signaling.entries()) {
+  for (const [otherUserId, signals] of Object.entries(room.signaling)) {
     if (otherUserId !== userId) {
       if (since) {
         allSignals.push(...signals.filter(s => s.timestamp > since))
@@ -169,10 +238,11 @@ export function getSignaling(roomId: string, userId: string, since?: number): Si
 /**
  * Limpia señales antiguas
  */
-export function clearSignaling(roomId: string, userId: string): void {
-  const room = rooms.get(roomId)
+export async function clearSignaling(roomId: string, userId: string): Promise<void> {
+  const room = await getRoom(roomId)
   if (room) {
-    room.signaling.delete(userId)
+    delete room.signaling[userId]
+    await saveRoom(room)
   }
 }
 

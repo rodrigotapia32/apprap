@@ -65,11 +65,25 @@ npm start
 2. Vercel detectará automáticamente Next.js
 3. El proyecto se desplegará automáticamente
 
+## Configuración de Vercel KV
+
+**IMPORTANTE**: Esta aplicación requiere Vercel KV (Redis) para funcionar correctamente en producción.
+
+### Pasos Rápidos:
+
+1. Ve a tu proyecto en [Vercel Dashboard](https://vercel.com/dashboard)
+2. Navega a **Storage** > **Create Database** > **KV**
+3. Crea la base de datos (plan gratuito disponible)
+4. Vercel automáticamente configurará las variables de entorno
+5. Haz redeploy de tu aplicación
+
+Para más detalles, consulta [VERCEL_KV_SETUP.md](./VERCEL_KV_SETUP.md)
+
 ## Notas Importantes
 
+- **Vercel KV**: **Requerido** para producción. Sin KV, las salas no persisten entre instancias de servidor. La app tiene fallback a memoria para desarrollo local.
 - **Señalización WebRTC**: Implementada usando polling a través de API REST. Funciona bien para 2 usuarios, pero para escalar considera usar WebSockets o un servicio de señalización dedicado (Firebase, Ably, etc.)
 - **Beats**: Los beats se cargan localmente desde archivos o se suben. Para beats compartidos entre usuarios, considera usar Vercel Blob Storage o un CDN
-- **Sistema de Salas**: Usa almacenamiento en memoria (se reinicia en cada deploy). Para producción, usa Redis o una base de datos persistente
 - **HTTPS Requerido**: WebRTC requiere HTTPS en producción. Vercel lo proporciona automáticamente
 
 ## Licencia

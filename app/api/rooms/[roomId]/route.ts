@@ -9,7 +9,7 @@ export async function GET(
   { params }: { params: { roomId: string } }
 ) {
   try {
-    const room = getRoom(params.roomId)
+    const room = await getRoom(params.roomId)
     
     if (!room) {
       return NextResponse.json(
@@ -55,14 +55,14 @@ export async function POST(
     const userId = body.userId || `user_${Date.now()}_${Math.random()}`
     
     // Verificar que la sala existe primero
-    let room = getRoom(params.roomId)
+    let room = await getRoom(params.roomId)
     
     // Si la sala no existe, crearla automáticamente
     // Esto es necesario porque en Vercel las funciones serverless son stateless
     // y cada invocación puede estar en una instancia diferente
-    // NOTA: Esta es una solución temporal. En producción, usar Redis o DB para persistencia
+    // Ahora usamos Vercel KV para persistencia, pero mantenemos esta lógica como fallback
     if (!room) {
-      room = createRoomWithId(params.roomId)
+      room = await createRoomWithId(params.roomId)
       if (!room) {
         return NextResponse.json(
           { 
@@ -88,7 +88,10 @@ export async function POST(
       )
     }
     
-    const success = addUserToRoom(params.roomId, userId)
+    const success = await addUserToRoom(params.roomId, userId)
+    
+    // Obtener la sala actualizada para el conteo correcto
+    const updatedRoom = await getRoom(params.roomId)
     
     if (!success) {
       return NextResponse.json(
@@ -105,7 +108,7 @@ export async function POST(
       success: true, 
       userId,
       roomId: params.roomId,
-      userCount: room.users.length
+      userCount: updatedRoom?.users.length || room.users.length
     })
   } catch (error) {
     console.error('Error agregando usuario:', error)
@@ -131,7 +134,7 @@ export async function DELETE(
     const userId = searchParams.get('userId')
     
     if (userId) {
-      removeUserFromRoom(params.roomId, userId)
+      await removeUserFromRoom(params.roomId, userId)
     }
     
     return NextResponse.json({ success: true })
