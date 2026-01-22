@@ -1,0 +1,503 @@
+'use client'
+
+import { useEffect, useState, useRef } from 'react'
+import { useParams, useRouter } from 'next/navigation'
+import { WebRTCClient } from '@/lib/webrtc'
+import { BeatSynchronizer } from '@/lib/beatSync'
+import { AudioRecorder } from '@/lib/audioRecorder'
+import ConnectionStatus from '@/components/ConnectionStatus'
+import BeatSelector from '@/components/BeatSelector'
+import AudioControls from '@/components/AudioControls'
+
+/**
+ * Página principal de batalla de rap
+ * Maneja la conexión WebRTC, sincronización de beats y transmisión de audio
+ */
+export default function BattlePage() {
+  const params = useParams()
+  const router = useRouter()
+  const roomId = params.roomId as string
+
+  // Estado de la conexión
+  const [connectionState, setConnectionState] = useState<RTCPeerConnectionState | null>(null)
+  const [isConnected, setIsConnected] = useState(false)
+  const [isInitiator, setIsInitiator] = useState(false)
+  const [userId, setUserId] = useState<string>('')
+
+  // Estado del beat
+  const [beatLoaded, setBeatLoaded] = useState(false)
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [selectedBeatUrl, setSelectedBeatUrl] = useState<string | null>(null)
+
+  // Referencias a las instancias
+  const webrtcRef = useRef<WebRTCClient | null>(null)
+  const beatSyncRef = useRef<BeatSynchronizer | null>(null)
+  const audioRecorderRef = useRef<AudioRecorder | null>(null)
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null)
+  const signalingPollIntervalRef = useRef<NodeJS.Timeout | null>(null)
+
+  /**
+   * Inicializa la conexión cuando se monta el componente
+   */
+  useEffect(() => {
+    initializeRoom()
+
+    return () => {
+      // Limpiar recursos al desmontar
+      cleanup()
+    }
+  }, [roomId])
+
+  /**
+   * Inicializa la sala y determina si es iniciador o receptor
+   */
+  const initializeRoom = async () => {
+    try {
+      // Verificar si la sala existe
+      const response = await fetch(`/api/rooms?roomId=${roomId}`)
+      
+      if (response.status === 404) {
+        alert('Sala no encontrada')
+        router.push('/')
+        return
+      }
+
+      const roomData = await response.json()
+      
+      // Determinar si es iniciador (primer usuario) o receptor
+      const willBeInitiator = roomData.userCount === 0
+      setIsInitiator(willBeInitiator)
+
+      // Agregar usuario a la sala
+      const addUserResponse = await fetch(`/api/rooms/${roomId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      })
+
+      const addUserData = await addUserResponse.json()
+      setUserId(addUserData.userId)
+
+      // Inicializar componentes
+      await initializeWebRTC(willBeInitiator)
+      await initializeBeatSync()
+      await initializeAudioRecorder()
+
+    } catch (error) {
+      console.error('Error inicializando sala:', error)
+      alert('Error al conectar a la sala')
+    }
+  }
+
+  /**
+   * Inicializa la conexión WebRTC
+   */
+  const initializeWebRTC = async (isInitiator: boolean) => {
+    const webrtc = new WebRTCClient({
+      onConnectionStateChange: (state) => {
+        setConnectionState(state)
+        setIsConnected(state === 'connected')
+      },
+      onRemoteStream: (stream) => {
+        // Reproducir audio remoto
+        if (remoteAudioRef.current) {
+          remoteAudioRef.current.srcObject = stream
+          remoteAudioRef.current.play().catch(console.error)
+        }
+      },
+      onDataChannel: (channel) => {
+        // Configurar listener para mensajes de sincronización
+        channel.onmessage = (event) => {
+          try {
+            const message = JSON.parse(event.data)
+            handleSyncMessage(message)
+          } catch (error) {
+            console.error('Error parseando mensaje:', error)
+          }
+        }
+      },
+      onIceCandidate: async (candidate) => {
+        // Enviar ICE candidate al otro usuario
+        if (userId) {
+          try {
+            await fetch(`/api/rooms/${roomId}/signaling`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                userId,
+                type: 'ice-candidate',
+                data: candidate.toJSON(),
+              }),
+            })
+          } catch (error) {
+            console.error('Error enviando ICE candidate:', error)
+          }
+        }
+      },
+      onError: (error) => {
+        console.error('Error WebRTC:', error)
+        alert('Error en la conexión: ' + error.message)
+      },
+    })
+
+    await webrtc.initialize(isInitiator)
+    webrtcRef.current = webrtc
+
+    // Configurar manejo de ICE candidates
+    if (webrtcRef.current && webrtcRef.current.getConnectionState) {
+      // Esto se manejará cuando se establezca la conexión
+    }
+
+    // Iniciar sistema de señalización
+    startSignaling(isInitiator)
+  }
+
+  /**
+   * Sistema de señalización usando polling
+   * Intercambia ofertas, respuestas e ICE candidates vía API
+   */
+  const startSignaling = async (isInitiator: boolean) => {
+    if (!webrtcRef.current || !userId) return
+
+    let lastSignalTime = Date.now()
+
+    // Polling para obtener señales
+    const pollSignals = async () => {
+      try {
+        const response = await fetch(
+          `/api/rooms/${roomId}/signaling?userId=${userId}&since=${lastSignalTime}`
+        )
+        const data = await response.json()
+
+        if (data.signals && data.signals.length > 0) {
+          for (const signal of data.signals) {
+            await handleSignaling(signal, isInitiator)
+            lastSignalTime = Math.max(lastSignalTime, signal.timestamp)
+          }
+        }
+      } catch (error) {
+        console.error('Error obteniendo señales:', error)
+      }
+    }
+
+    // Poll cada 500ms
+    const pollInterval = setInterval(pollSignals, 500)
+    signalingPollIntervalRef.current = pollInterval
+
+    // Si es iniciador, crear y enviar oferta
+    if (isInitiator) {
+      try {
+        const offer = await webrtcRef.current.createOffer()
+        
+        // Enviar oferta
+        await fetch(`/api/rooms/${roomId}/signaling`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId,
+            type: 'offer',
+            data: offer,
+          }),
+        })
+      } catch (error) {
+        console.error('Error creando oferta:', error)
+        clearInterval(pollInterval)
+      }
+    }
+  }
+
+
+  /**
+   * Maneja señales de señalización recibidas
+   */
+  const handleSignaling = async (signal: any, isInitiator: boolean) => {
+    if (!webrtcRef.current) return
+
+    try {
+      if (signal.type === 'offer' && !isInitiator) {
+        // Recibir oferta y crear respuesta
+        const answer = await webrtcRef.current.handleOffer(signal.data)
+        
+        // Enviar respuesta
+        await fetch(`/api/rooms/${roomId}/signaling`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId,
+            type: 'answer',
+            data: answer,
+          }),
+        })
+      } else if (signal.type === 'answer' && isInitiator) {
+        // Recibir respuesta
+        await webrtcRef.current.handleAnswer(signal.data)
+      } else if (signal.type === 'ice-candidate') {
+        // Agregar ICE candidate
+        await webrtcRef.current.addIceCandidate(signal.data)
+      }
+    } catch (error) {
+      console.error('Error manejando señal:', error)
+    }
+  }
+
+  /**
+   * Maneja mensajes de sincronización recibidos
+   */
+  const handleSyncMessage = (message: any) => {
+    if (message.type === 'play') {
+      const { timestamp, offset } = message
+      beatSyncRef.current?.play(timestamp, offset)
+      setIsPlaying(true)
+    } else if (message.type === 'pause') {
+      beatSyncRef.current?.pause()
+      setIsPlaying(false)
+    } else if (message.type === 'stop') {
+      beatSyncRef.current?.stop()
+      setIsPlaying(false)
+    }
+  }
+
+  /**
+   * Inicializa el sincronizador de beats
+   */
+  const initializeBeatSync = async () => {
+    const beatSync = new BeatSynchronizer({
+      onPlay: () => setIsPlaying(true),
+      onPause: () => setIsPlaying(false),
+      onTimeUpdate: (time) => setCurrentTime(time),
+      onEnded: () => {
+        setIsPlaying(false)
+        setCurrentTime(0)
+      },
+    })
+
+    await beatSync.initialize()
+    beatSyncRef.current = beatSync
+  }
+
+  /**
+   * Inicializa el grabador de audio
+   */
+  const initializeAudioRecorder = async () => {
+    const recorder = new AudioRecorder({
+      onStreamReady: async (stream) => {
+        // Agregar stream al WebRTC
+        if (webrtcRef.current) {
+          await webrtcRef.current.addLocalStream(stream)
+        }
+      },
+      onError: (error) => {
+        console.error('Error en grabador:', error)
+        alert('Error al acceder al micrófono: ' + error.message)
+      },
+    })
+
+    audioRecorderRef.current = recorder
+
+    // Iniciar grabación automáticamente
+    try {
+      await recorder.startRecording()
+    } catch (error) {
+      console.error('Error iniciando grabación:', error)
+    }
+  }
+
+  /**
+   * Maneja la selección de un beat
+   */
+  const handleBeatSelect = async (url: string, file?: File) => {
+    if (!beatSyncRef.current) return
+
+    try {
+      if (file) {
+        await beatSyncRef.current.loadBeatFromFile(file)
+      } else {
+        await beatSyncRef.current.loadBeat(url)
+      }
+
+      setSelectedBeatUrl(url)
+      setBeatLoaded(true)
+      setDuration(beatSyncRef.current.getDuration())
+    } catch (error) {
+      console.error('Error cargando beat:', error)
+      alert('Error al cargar el beat')
+    }
+  }
+
+  /**
+   * Reproduce el beat (sincronizado)
+   */
+  const handlePlay = () => {
+    if (!beatSyncRef.current || !webrtcRef.current) return
+
+    const offset = beatSyncRef.current.getCurrentTime()
+    const timestamp = Date.now() + 500 // 500ms de margen para sincronización
+
+    // Enviar comando de play al otro usuario
+    webrtcRef.current.sendMessage({
+      type: 'play',
+      timestamp,
+      offset,
+    })
+
+    // Reproducir localmente
+    beatSyncRef.current.play(timestamp, offset)
+    setIsPlaying(true)
+  }
+
+  /**
+   * Pausa el beat (sincronizado)
+   */
+  const handlePause = () => {
+    if (!beatSyncRef.current || !webrtcRef.current) return
+
+    // Enviar comando de pause al otro usuario
+    webrtcRef.current.sendMessage({
+      type: 'pause',
+    })
+
+    beatSyncRef.current.pause()
+    setIsPlaying(false)
+  }
+
+  /**
+   * Detiene el beat (sincronizado)
+   */
+  const handleStop = () => {
+    if (!beatSyncRef.current || !webrtcRef.current) return
+
+    // Enviar comando de stop al otro usuario
+    webrtcRef.current.sendMessage({
+      type: 'stop',
+    })
+
+    beatSyncRef.current.stop()
+    setIsPlaying(false)
+    setCurrentTime(0)
+  }
+
+  /**
+   * Limpia recursos al desmontar
+   */
+  const cleanup = () => {
+    if (signalingPollIntervalRef.current) {
+      clearInterval(signalingPollIntervalRef.current)
+      signalingPollIntervalRef.current = null
+    }
+    if (webrtcRef.current) {
+      webrtcRef.current.close()
+    }
+    if (beatSyncRef.current) {
+      beatSyncRef.current.dispose()
+    }
+    if (audioRecorderRef.current) {
+      audioRecorderRef.current.dispose()
+    }
+    if (userId) {
+      fetch(`/api/rooms/${roomId}?userId=${userId}`, { method: 'DELETE' }).catch(console.error)
+    }
+  }
+
+  return (
+    <div style={{
+      minHeight: '100vh',
+      padding: '2rem',
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+    }}>
+      {/* Header */}
+      <div style={{
+        width: '100%',
+        maxWidth: '800px',
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: '2rem',
+      }}>
+        <h1 style={{
+          color: 'white',
+          fontSize: '2rem',
+          textShadow: '2px 2px 4px rgba(0,0,0,0.3)',
+        }}>
+          🎤 Batalla de Rap
+        </h1>
+        <ConnectionStatus 
+          connectionState={connectionState} 
+          isConnected={isConnected} 
+        />
+      </div>
+
+      {/* Información de sala */}
+      <div style={{
+        width: '100%',
+        maxWidth: '800px',
+        backgroundColor: 'rgba(255, 255, 255, 0.1)',
+        backdropFilter: 'blur(10px)',
+        padding: '1rem',
+        borderRadius: '10px',
+        marginBottom: '1rem',
+        textAlign: 'center',
+      }}>
+        <p style={{ color: 'white', marginBottom: '0.5rem' }}>
+          Sala: <strong>{roomId}</strong>
+        </p>
+        <p style={{ color: 'rgba(255,255,255,0.8)', fontSize: '0.9rem' }}>
+          {isInitiator ? '👑 Creador de la sala' : '👤 Participante'}
+        </p>
+        <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.8rem', marginTop: '0.5rem' }}>
+          Comparte esta URL para que otro rapero se una
+        </p>
+      </div>
+
+      {/* Selector de beats */}
+      <div style={{ width: '100%', maxWidth: '800px', marginBottom: '1.5rem' }}>
+        <BeatSelector 
+          onBeatSelect={handleBeatSelect}
+          preloadedBeats={[]} // Puedes agregar beats pre-cargados aquí
+        />
+      </div>
+
+      {/* Controles de audio */}
+      {beatLoaded && (
+        <div style={{ width: '100%', maxWidth: '800px', marginBottom: '1.5rem' }}>
+          <AudioControls
+            isPlaying={isPlaying}
+            currentTime={currentTime}
+            duration={duration}
+            onPlay={handlePlay}
+            onPause={handlePause}
+            onStop={handleStop}
+            disabled={!isConnected}
+          />
+        </div>
+      )}
+
+      {/* Audio element para audio remoto (oculto) */}
+      <audio
+        ref={remoteAudioRef}
+        autoPlay
+        style={{ display: 'none' }}
+      />
+
+      {/* Botón para volver */}
+      <button
+        onClick={() => router.push('/')}
+        style={{
+          padding: '0.8rem 1.5rem',
+          backgroundColor: 'rgba(255, 255, 255, 0.1)',
+          border: '2px solid rgba(255, 255, 255, 0.3)',
+          borderRadius: '10px',
+          color: 'white',
+          cursor: 'pointer',
+          fontSize: '0.9rem',
+          marginTop: '2rem',
+        }}
+      >
+        ← Volver al inicio
+      </button>
+    </div>
+  )
+}
