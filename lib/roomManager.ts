@@ -51,6 +51,33 @@ export function createRoom(): string {
 }
 
 /**
+ * Crea una sala con un ID específico (útil cuando la sala no existe en esta instancia)
+ */
+export function createRoomWithId(roomId: string): Room | null {
+  // Verificar que el ID sea válido
+  if (roomId.length !== 6 || !/^[A-Z0-9]+$/.test(roomId)) {
+    return null
+  }
+  
+  // Si la sala ya existe, retornarla
+  const existingRoom = rooms.get(roomId)
+  if (existingRoom) {
+    return existingRoom
+  }
+  
+  // Crear nueva sala con el ID especificado
+  const room: Room = {
+    id: roomId,
+    users: [],
+    createdAt: Date.now(),
+    lastActivity: Date.now(),
+    signaling: new Map(),
+  }
+  rooms.set(roomId, room)
+  return room
+}
+
+/**
  * Obtiene el estado de una sala
  */
 export function getRoom(roomId: string): Room | null {

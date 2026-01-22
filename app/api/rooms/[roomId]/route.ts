@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getRoom, addUserToRoom, removeUserFromRoom } from '@/lib/roomManager'
+import { getRoom, addUserToRoom, removeUserFromRoom, createRoomWithId } from '@/lib/roomManager'
 
 /**
  * GET /api/rooms/[roomId] - Obtiene el estado de una sala específica
@@ -55,16 +55,24 @@ export async function POST(
     const userId = body.userId || `user_${Date.now()}_${Math.random()}`
     
     // Verificar que la sala existe primero
-    const room = getRoom(params.roomId)
+    let room = getRoom(params.roomId)
+    
+    // Si la sala no existe, crearla automáticamente
+    // Esto es necesario porque en Vercel las funciones serverless son stateless
+    // y cada invocación puede estar en una instancia diferente
+    // NOTA: Esta es una solución temporal. En producción, usar Redis o DB para persistencia
     if (!room) {
-      return NextResponse.json(
-        { 
-          error: 'Sala no encontrada',
-          roomId: params.roomId,
-          message: 'La sala no existe o ha expirado'
-        },
-        { status: 404 }
-      )
+      room = createRoomWithId(params.roomId)
+      if (!room) {
+        return NextResponse.json(
+          { 
+            error: 'ID de sala inválido',
+            roomId: params.roomId,
+            message: 'El ID de sala debe tener 6 caracteres alfanuméricos'
+          },
+          { status: 400 }
+        )
+      }
     }
 
     // Verificar si la sala está llena
