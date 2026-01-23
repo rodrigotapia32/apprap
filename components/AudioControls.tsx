@@ -15,7 +15,7 @@ interface AudioControlsProps {
 /**
  * Componente de controles de audio para reproducir/pausar beats
  */
-export default function AudioControls({
+export default function AudioControls({ 
   isPlaying,
   currentTime,
   duration,

@@ -43,6 +43,11 @@ export class WebRTCClient {
 
     this.pc = new RTCPeerConnection(configuration)
 
+    // Notificar estado inicial inmediatamente
+    if (this.events.onConnectionStateChange) {
+      this.events.onConnectionStateChange(this.pc.connectionState)
+    }
+
     // Manejar cambios de estado de conexión
     this.pc.onconnectionstatechange = () => {
       if (this.pc) {

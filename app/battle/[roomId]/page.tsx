@@ -73,8 +73,11 @@ export default function BattlePage() {
    */
   const initializeRoom = async () => {
     try {
+      console.log('Iniciando inicialización de sala...')
+      
       // Verificar si la sala existe
       const response = await fetch(`/api/rooms?roomId=${roomId}`)
+      console.log('Respuesta de verificación de sala:', response.status)
       
       if (response.status === 404) {
         alert('Sala no encontrada')
@@ -83,12 +86,15 @@ export default function BattlePage() {
       }
 
       const roomData = await response.json()
+      console.log('Datos de sala:', roomData)
       
       // Determinar si es iniciador (primer usuario) o receptor
       const willBeInitiator = roomData.userCount === 0
+      console.log('Será iniciador:', willBeInitiator)
       setIsInitiator(willBeInitiator)
 
       // Agregar usuario a la sala
+      console.log('Agregando usuario a la sala...')
       const addUserResponse = await fetch(`/api/rooms/${roomId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -112,19 +118,34 @@ export default function BattlePage() {
       }
 
       const addUserData = await addUserResponse.json()
+      console.log('Usuario agregado:', addUserData)
+      
       if (!addUserData.userId) {
         throw new Error('No se recibió userId del servidor')
       }
       setUserId(addUserData.userId)
 
+      // Establecer estado inicial de conexión
+      setConnectionState('new')
+      
       // Inicializar componentes
+      console.log('Inicializando WebRTC...')
       await initializeWebRTC(willBeInitiator)
+      console.log('WebRTC inicializado')
+      
+      console.log('Inicializando BeatSync...')
       await initializeBeatSync()
+      console.log('BeatSync inicializado')
+      
+      console.log('Inicializando AudioRecorder...')
       await initializeAudioRecorder()
+      console.log('AudioRecorder inicializado')
+      
+      console.log('Inicialización completa')
 
     } catch (error) {
       console.error('Error inicializando sala:', error)
-      alert('Error al conectar a la sala')
+      alert('Error al conectar a la sala: ' + (error instanceof Error ? error.message : 'Error desconocido'))
     }
   }
 
