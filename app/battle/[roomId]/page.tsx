@@ -560,7 +560,10 @@ export default function BattlePage() {
       <div style={{ width: '100%', maxWidth: '800px', marginBottom: '1.5rem' }}>
         <BeatSelector 
           onBeatSelect={handleBeatSelect}
-          preloadedBeats={[]} // Puedes agregar beats pre-cargados aquí
+          preloadedBeats={[
+            '/beats/beat1.mp3',
+            '/beats/beat2.mp3',
+          ]}
         />
       </div>
 
