@@ -44,9 +44,26 @@ export default function BattlePage() {
   useEffect(() => {
     initializeRoom()
 
+    // Agregar listener para cuando el usuario cierra la pestaña/navegador
+    const handleBeforeUnload = () => {
+      cleanup()
+    }
+
+    // Agregar listener para cuando la página se oculta (cambio de pestaña, etc.)
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        // Opcional: puedes hacer algo cuando la pestaña se oculta
+      }
+    }
+
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
     return () => {
       // Limpiar recursos al desmontar
       cleanup()
+      window.removeEventListener('beforeunload', handleBeforeUnload)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId])
@@ -410,8 +427,20 @@ export default function BattlePage() {
     if (audioRecorderRef.current) {
       audioRecorderRef.current.dispose()
     }
-    if (userId) {
-      fetch(`/api/rooms/${roomId}?userId=${userId}`, { method: 'DELETE' }).catch(console.error)
+    
+    // Remover usuario de la sala
+    if (userId && roomId) {
+      // Usar sendBeacon para asegurar que se envíe incluso si la página se cierra
+      if (navigator.sendBeacon) {
+        const url = `/api/rooms/${roomId}?userId=${userId}`
+        navigator.sendBeacon(url, '')
+      } else {
+        // Fallback a fetch con keepalive
+        fetch(`/api/rooms/${roomId}?userId=${userId}`, { 
+          method: 'DELETE',
+          keepalive: true 
+        }).catch(console.error)
+      }
     }
   }
 

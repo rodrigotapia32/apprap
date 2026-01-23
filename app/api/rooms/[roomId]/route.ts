@@ -82,15 +82,22 @@ export async function POST(
 
     // Verificar si la sala está llena
     if (room.users.length >= 2) {
-      return NextResponse.json(
-        { 
-          error: 'Sala llena',
-          roomId: resolvedParams.roomId,
-          userCount: room.users.length,
-          message: 'La sala ya tiene 2 usuarios'
-        },
-        { status: 400 }
-      )
+      // Intentar limpiar usuarios inactivos antes de rechazar
+      // Esto ayuda a remover usuarios "fantasma" que no se limpiaron correctamente
+      const cleanedRoom = await getRoom(resolvedParams.roomId)
+      if (cleanedRoom && cleanedRoom.users.length >= 2) {
+        return NextResponse.json(
+          { 
+            error: 'Sala llena',
+            roomId: resolvedParams.roomId,
+            userCount: cleanedRoom.users.length,
+            message: 'La sala ya tiene 2 usuarios. Si crees que esto es un error, espera unos segundos e intenta de nuevo.'
+          },
+          { status: 400 }
+        )
+      }
+      // Si después de limpiar hay espacio, continuar
+      room = cleanedRoom || room
     }
     
     const success = await addUserToRoom(resolvedParams.roomId, userId)

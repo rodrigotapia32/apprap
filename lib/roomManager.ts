@@ -155,15 +155,17 @@ export async function addUserToRoom(roomId: string, userId: string): Promise<boo
   const room = await getRoom(roomId)
   if (!room) return false
 
+  // Remover userId si ya existe (para evitar duplicados)
+  room.users = room.users.filter(id => id !== userId)
+
   if (room.users.length >= 2) {
     return false // Sala llena
   }
 
-  if (!room.users.includes(userId)) {
-    room.users.push(userId)
-    room.lastActivity = Date.now()
-    await saveRoom(room)
-  }
+  // Agregar el nuevo usuario
+  room.users.push(userId)
+  room.lastActivity = Date.now()
+  await saveRoom(room)
   return true
 }
 
