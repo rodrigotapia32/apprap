@@ -125,13 +125,10 @@ export default function BattlePage() {
       }
       setUserId(addUserData.userId)
 
-      // Establecer estado inicial de conexión
-      setConnectionState('new')
-      
       // Inicializar componentes
       console.log('Inicializando WebRTC...')
       await initializeWebRTC(willBeInitiator)
-      console.log('WebRTC inicializado')
+      console.log('WebRTC inicializado, estado actual:', webrtcRef.current?.getConnectionState())
       
       console.log('Inicializando BeatSync...')
       await initializeBeatSync()
@@ -202,6 +199,13 @@ export default function BattlePage() {
 
     await webrtc.initialize(isInitiator)
     webrtcRef.current = webrtc
+    
+    // Actualizar estado inicial
+    const initialState = webrtc.getConnectionState()
+    console.log('Estado inicial de WebRTC:', initialState)
+    if (initialState) {
+      setConnectionState(initialState)
+    }
 
     // Iniciar sistema de señalización
     startSignaling(isInitiator)
@@ -274,6 +278,19 @@ export default function BattlePage() {
     } else {
       console.log('Esperando oferta del iniciador...')
     }
+    
+    // Log periódico del estado de conexión
+    const statusInterval = setInterval(() => {
+      if (webrtcRef.current) {
+        const state = webrtcRef.current.getConnectionState()
+        console.log('Estado de conexión WebRTC:', state)
+      }
+    }, 2000)
+    
+    // Limpiar intervalo cuando se desmonte
+    return () => {
+      clearInterval(statusInterval)
+    }
   }
 
 
@@ -288,6 +305,7 @@ export default function BattlePage() {
         console.log('Recibida oferta, creando respuesta...')
         // Recibir oferta y crear respuesta
         const answer = await webrtcRef.current.handleOffer(signal.data)
+        console.log('Respuesta creada, estado:', webrtcRef.current.getConnectionState())
         
         // Enviar respuesta
         await fetch(`/api/rooms/${roomId}/signaling`, {
@@ -304,9 +322,12 @@ export default function BattlePage() {
         console.log('Recibida respuesta, estableciendo conexión...')
         // Recibir respuesta
         await webrtcRef.current.handleAnswer(signal.data)
+        console.log('Respuesta procesada, estado:', webrtcRef.current.getConnectionState())
       } else if (signal.type === 'ice-candidate') {
+        console.log('Agregando ICE candidate...')
         // Agregar ICE candidate
         await webrtcRef.current.addIceCandidate(signal.data)
+        console.log('ICE candidate agregado, estado:', webrtcRef.current.getConnectionState())
       }
     } catch (error) {
       console.error('Error manejando señal:', error)

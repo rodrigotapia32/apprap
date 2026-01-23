@@ -22,6 +22,10 @@ export default function ConnectionStatus({ connectionState, isConnected }: Conne
     }
 
     switch (connectionState) {
+      case 'new':
+        setStatusText('Inicializando...')
+        setStatusColor('#ff9800')
+        break
       case 'connecting':
         setStatusText('Conectando...')
         setStatusColor('#ff9800')
@@ -43,7 +47,7 @@ export default function ConnectionStatus({ connectionState, isConnected }: Conne
         setStatusColor('#9e9e9e')
         break
       default:
-        setStatusText('Desconocido')
+        setStatusText(`Estado: ${connectionState || 'null'}`)
         setStatusColor('#9e9e9e')
     }
   }, [connectionState, isConnected])
