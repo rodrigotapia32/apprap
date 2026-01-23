@@ -13,22 +13,26 @@ let redisClient: Redis | null = null
  * Obtiene el cliente Redis apropiado
  */
 function getRedisClient(): Redis | typeof vercelKv {
-  // Si tenemos REDIS_URL, usar ioredis
-  if (process.env.REDIS_URL && !redisClient) {
-    redisClient = new Redis(process.env.REDIS_URL, {
-      maxRetriesPerRequest: 3,
-      enableReadyCheck: true,
-      lazyConnect: true,
-    })
-  }
-  
-  // Si tenemos KV_REST_API_*, usar @vercel/kv
+  // Si tenemos KV_REST_API_*, usar @vercel/kv (prioridad)
   if (process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN) {
     return vercelKv
   }
   
-  // Si tenemos REDIS_URL, usar el cliente ioredis
-  if (redisClient) {
+  // Si tenemos REDIS_URL, usar ioredis
+  if (process.env.REDIS_URL) {
+    if (!redisClient) {
+      try {
+        redisClient = new Redis(process.env.REDIS_URL, {
+          maxRetriesPerRequest: 3,
+          enableReadyCheck: false, // Deshabilitar para evitar errores en serverless
+          lazyConnect: true,
+          retryStrategy: () => null, // No reintentar en serverless
+        })
+      } catch (error) {
+        console.error('Error creando cliente Redis:', error)
+        return vercelKv // Fallback
+      }
+    }
     return redisClient
   }
   
@@ -40,33 +44,68 @@ function getRedisClient(): Redis | typeof vercelKv {
  */
 export const kv = {
   async get<T = any>(key: string): Promise<T | null> {
-    const client = getRedisClient()
-    if (client instanceof Redis) {
-      const value = await client.get(key)
-      return value ? JSON.parse(value) : null
+    try {
+      const client = getRedisClient()
+      if (client instanceof Redis) {
+        // Asegurar que el cliente esté conectado
+        if (client.status !== 'ready' && client.status !== 'connect') {
+          await client.connect().catch(() => {
+            // Si falla la conexión, retornar null
+            return null
+          })
+        }
+        const value = await client.get(key)
+        return value ? JSON.parse(value) : null
+      }
+      return await (client as any).get(key) as T | null
+    } catch (error) {
+      console.error('Error en kv.get:', error)
+      return null
     }
-    return await (client as any).get(key) as T | null
   },
   
   async set(key: string, value: any, options?: { ex?: number }): Promise<void> {
-    const client = getRedisClient()
-    if (client instanceof Redis) {
-      if (options?.ex) {
-        await client.setex(key, options.ex, JSON.stringify(value))
+    try {
+      const client = getRedisClient()
+      if (client instanceof Redis) {
+        // Asegurar que el cliente esté conectado
+        if (client.status !== 'ready' && client.status !== 'connect') {
+          await client.connect().catch(() => {
+            // Si falla la conexión, no hacer nada
+            return
+          })
+        }
+        if (options?.ex) {
+          await client.setex(key, options.ex, JSON.stringify(value))
+        } else {
+          await client.set(key, JSON.stringify(value))
+        }
       } else {
-        await client.set(key, JSON.stringify(value))
+        await (client as any).set(key, value, options)
       }
-    } else {
-      await (client as any).set(key, value, options)
+    } catch (error) {
+      console.error('Error en kv.set:', error)
+      // No lanzar error, solo loguear
     }
   },
   
   async del(key: string): Promise<number> {
-    const client = getRedisClient()
-    if (client instanceof Redis) {
-      return await client.del(key)
+    try {
+      const client = getRedisClient()
+      if (client instanceof Redis) {
+        // Asegurar que el cliente esté conectado
+        if (client.status !== 'ready' && client.status !== 'connect') {
+          await client.connect().catch(() => {
+            return 0
+          })
+        }
+        return await client.del(key)
+      }
+      return await (client as any).del(key)
+    } catch (error) {
+      console.error('Error en kv.del:', error)
+      return 0
     }
-    return await (client as any).del(key)
   },
 }
 

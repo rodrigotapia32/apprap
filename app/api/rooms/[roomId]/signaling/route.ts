@@ -6,9 +6,11 @@ import { addSignaling, getSignaling, clearSignaling } from '@/lib/roomManager'
  */
 export async function POST(
   request: NextRequest,
-  { params }: { params: { roomId: string } }
+  { params }: { params: Promise<{ roomId: string }> | { roomId: string } }
 ) {
   try {
+    // Next.js 14+ puede requerir await en params
+    const resolvedParams = await Promise.resolve(params)
     const body = await request.json()
     const { userId, type, data } = body
 
@@ -19,7 +21,7 @@ export async function POST(
       )
     }
 
-    await addSignaling(params.roomId, userId, {
+    await addSignaling(resolvedParams.roomId, userId, {
       type,
       data,
       from: userId,
@@ -41,9 +43,11 @@ export async function POST(
  */
 export async function GET(
   request: NextRequest,
-  { params }: { params: { roomId: string } }
+  { params }: { params: Promise<{ roomId: string }> | { roomId: string } }
 ) {
   try {
+    // Next.js 14+ puede requerir await en params
+    const resolvedParams = await Promise.resolve(params)
     const searchParams = request.nextUrl.searchParams
     const userId = searchParams.get('userId')
     const since = searchParams.get('since')
@@ -56,7 +60,7 @@ export async function GET(
     }
 
     const signals = await getSignaling(
-      params.roomId,
+      resolvedParams.roomId,
       userId,
       since ? parseInt(since) : undefined
     )
@@ -76,14 +80,16 @@ export async function GET(
  */
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { roomId: string } }
+  { params }: { params: Promise<{ roomId: string }> | { roomId: string } }
 ) {
   try {
+    // Next.js 14+ puede requerir await en params
+    const resolvedParams = await Promise.resolve(params)
     const searchParams = request.nextUrl.searchParams
     const userId = searchParams.get('userId')
 
     if (userId) {
-      await clearSignaling(params.roomId, userId)
+      await clearSignaling(resolvedParams.roomId, userId)
     }
 
     return NextResponse.json({ success: true })

@@ -6,10 +6,12 @@ import { getRoom, addUserToRoom, removeUserFromRoom, createRoomWithId } from '@/
  */
 export async function GET(
   request: NextRequest,
-  { params }: { params: { roomId: string } }
+  { params }: { params: Promise<{ roomId: string }> | { roomId: string } }
 ) {
   try {
-    const room = await getRoom(params.roomId)
+    // Next.js 14+ puede requerir await en params
+    const resolvedParams = await Promise.resolve(params)
+    const room = await getRoom(resolvedParams.roomId)
     
     if (!room) {
       return NextResponse.json(
@@ -37,9 +39,12 @@ export async function GET(
  */
 export async function POST(
   request: NextRequest,
-  { params }: { params: { roomId: string } }
+  { params }: { params: Promise<{ roomId: string }> | { roomId: string } }
 ) {
   try {
+    // Next.js 14+ puede requerir await en params
+    const resolvedParams = await Promise.resolve(params)
+    
     // Manejar body vacío o mal formado
     let body: any = {}
     try {
@@ -55,19 +60,19 @@ export async function POST(
     const userId = body.userId || `user_${Date.now()}_${Math.random()}`
     
     // Verificar que la sala existe primero
-    let room = await getRoom(params.roomId)
+    let room = await getRoom(resolvedParams.roomId)
     
     // Si la sala no existe, crearla automáticamente
     // Esto es necesario porque en Vercel las funciones serverless son stateless
     // y cada invocación puede estar en una instancia diferente
     // Ahora usamos Vercel KV para persistencia, pero mantenemos esta lógica como fallback
     if (!room) {
-      room = await createRoomWithId(params.roomId)
+      room = await createRoomWithId(resolvedParams.roomId)
       if (!room) {
         return NextResponse.json(
           { 
             error: 'ID de sala inválido',
-            roomId: params.roomId,
+            roomId: resolvedParams.roomId,
             message: 'El ID de sala debe tener 6 caracteres alfanuméricos'
           },
           { status: 400 }
@@ -80,7 +85,7 @@ export async function POST(
       return NextResponse.json(
         { 
           error: 'Sala llena',
-          roomId: params.roomId,
+          roomId: resolvedParams.roomId,
           userCount: room.users.length,
           message: 'La sala ya tiene 2 usuarios'
         },
@@ -88,16 +93,16 @@ export async function POST(
       )
     }
     
-    const success = await addUserToRoom(params.roomId, userId)
+    const success = await addUserToRoom(resolvedParams.roomId, userId)
     
     // Obtener la sala actualizada para el conteo correcto
-    const updatedRoom = await getRoom(params.roomId)
+    const updatedRoom = await getRoom(resolvedParams.roomId)
     
     if (!success) {
       return NextResponse.json(
         { 
           error: 'No se pudo agregar el usuario',
-          roomId: params.roomId,
+          roomId: resolvedParams.roomId,
           userId
         },
         { status: 400 }
@@ -107,7 +112,7 @@ export async function POST(
     return NextResponse.json({ 
       success: true, 
       userId,
-      roomId: params.roomId,
+      roomId: resolvedParams.roomId,
       userCount: updatedRoom?.users.length || room.users.length
     })
   } catch (error) {
@@ -127,14 +132,16 @@ export async function POST(
  */
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { roomId: string } }
+  { params }: { params: Promise<{ roomId: string }> | { roomId: string } }
 ) {
   try {
+    // Next.js 14+ puede requerir await en params
+    const resolvedParams = await Promise.resolve(params)
     const searchParams = request.nextUrl.searchParams
     const userId = searchParams.get('userId')
     
     if (userId) {
-      await removeUserFromRoom(params.roomId, userId)
+      await removeUserFromRoom(resolvedParams.roomId, userId)
     }
     
     return NextResponse.json({ success: true })
