@@ -5,12 +5,13 @@ import { useState, useRef } from 'react'
 interface BeatSelectorProps {
   onBeatSelect: (url: string, file?: File) => void
   preloadedBeats?: string[]
+  disabled?: boolean
 }
 
 /**
  * Componente para seleccionar beats (pre-cargados o subir archivo)
  */
-export default function BeatSelector({ onBeatSelect, preloadedBeats = [] }: BeatSelectorProps) {
+export default function BeatSelector({ onBeatSelect, preloadedBeats = [], disabled = false }: BeatSelectorProps) {
   const [selectedBeat, setSelectedBeat] = useState<string | null>(null)
   const [isUploading, setIsUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -88,30 +89,32 @@ export default function BeatSelector({ onBeatSelect, preloadedBeats = [] }: Beat
               // Extraer nombre del beat del path
               const beatName = beat.split('/').pop()?.replace('.mp3', '') || `Beat ${index + 1}`
               return (
-                <button
-                  key={index}
-                  onClick={() => handlePreloadedBeatSelect(beat)}
-                  style={{
-                    padding: '0.8rem',
-                    backgroundColor: selectedBeat === beat 
-                      ? 'rgba(76, 175, 80, 0.3)' 
-                      : 'rgba(255, 255, 255, 0.1)',
-                    border: selectedBeat === beat 
-                      ? '2px solid #4CAF50' 
-                      : '2px solid transparent',
-                    borderRadius: '10px',
-                    color: 'white',
-                    cursor: 'pointer',
-                    transition: 'all 0.3s',
-                    fontSize: '0.9rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.5rem',
-                  }}
-                >
-                  🎵 {beatName}
-                </button>
+              <button
+                key={index}
+                onClick={() => handlePreloadedBeatSelect(beat)}
+                disabled={disabled}
+                style={{
+                  padding: '0.8rem',
+                  backgroundColor: selectedBeat === beat 
+                    ? 'rgba(76, 175, 80, 0.3)' 
+                    : 'rgba(255, 255, 255, 0.1)',
+                  border: selectedBeat === beat 
+                    ? '2px solid #4CAF50' 
+                    : '2px solid transparent',
+                  borderRadius: '10px',
+                  color: 'white',
+                  cursor: disabled ? 'not-allowed' : 'pointer',
+                  opacity: disabled ? 0.5 : 1,
+                  transition: 'all 0.3s',
+                  fontSize: '0.9rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.5rem',
+                }}
+              >
+                🎵 {beatName}
+              </button>
               )
             })}
           </div>
@@ -129,17 +132,18 @@ export default function BeatSelector({ onBeatSelect, preloadedBeats = [] }: Beat
         />
         <button
           onClick={handleUploadClick}
-          disabled={isUploading}
+          disabled={isUploading || disabled}
           style={{
             width: '100%',
             padding: '0.8rem',
-            backgroundColor: isUploading 
+            backgroundColor: (isUploading || disabled)
               ? 'rgba(255, 255, 255, 0.2)' 
               : 'rgba(33, 150, 243, 0.3)',
             border: '2px dashed rgba(255, 255, 255, 0.3)',
             borderRadius: '10px',
             color: 'white',
-            cursor: isUploading ? 'not-allowed' : 'pointer',
+            cursor: (isUploading || disabled) ? 'not-allowed' : 'pointer',
+            opacity: disabled ? 0.5 : 1,
             transition: 'all 0.3s',
             fontSize: '0.9rem',
           }}

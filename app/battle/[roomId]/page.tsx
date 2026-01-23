@@ -30,6 +30,11 @@ export default function BattlePage() {
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [selectedBeatUrl, setSelectedBeatUrl] = useState<string | null>(null)
+  
+  // Estado de ready
+  const [isReady, setIsReady] = useState(false)
+  const [opponentReady, setOpponentReady] = useState(false)
+  const [battleStarted, setBattleStarted] = useState(false)
 
   // Referencias a las instancias
   const webrtcRef = useRef<WebRTCClient | null>(null)
@@ -37,6 +42,18 @@ export default function BattlePage() {
   const audioRecorderRef = useRef<AudioRecorder | null>(null)
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null)
   const signalingPollIntervalRef = useRef<NodeJS.Timeout | null>(null)
+
+  /**
+   * Enviar beat seleccionado cuando se conecta
+   */
+  useEffect(() => {
+    if (isConnected && isInitiator && selectedBeatUrl && webrtcRef.current) {
+      webrtcRef.current.sendMessage({
+        type: 'beat-selected',
+        beatUrl: selectedBeatUrl,
+      })
+    }
+  }, [isConnected, isInitiator, selectedBeatUrl])
 
   /**
    * Inicializa la conexión cuando se monta el componente
@@ -401,6 +418,12 @@ export default function BattlePage() {
    */
   const handleBeatSelect = async (url: string, file?: File) => {
     if (!beatSyncRef.current) return
+    
+    // Solo el iniciador puede seleccionar el beat
+    if (!isInitiator) {
+      alert('Solo el creador de la sala puede seleccionar el beat')
+      return
+    }
 
     try {
       if (file) {
@@ -412,6 +435,14 @@ export default function BattlePage() {
       setSelectedBeatUrl(url)
       setBeatLoaded(true)
       setDuration(beatSyncRef.current.getDuration())
+      
+      // Enviar beat seleccionado al otro usuario
+      if (webrtcRef.current && isConnected) {
+        webrtcRef.current.sendMessage({
+          type: 'beat-selected',
+          beatUrl: url,
+        })
+      }
     } catch (error) {
       console.error('Error cargando beat:', error)
       alert('Error al cargar el beat')
@@ -567,8 +598,8 @@ export default function BattlePage() {
         />
       </div>
 
-      {/* Controles de audio */}
-      {beatLoaded && (
+      {/* Controles de audio - Solo cuando la batalla ha comenzado */}
+      {battleStarted && beatLoaded && (
         <div style={{ width: '100%', maxWidth: '800px', marginBottom: '1.5rem' }}>
           <AudioControls
             isPlaying={isPlaying}
