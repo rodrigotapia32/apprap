@@ -352,6 +352,22 @@ export default function BattlePage() {
   }
 
   /**
+   * Inicia la batalla (reproduce el beat)
+   */
+  const startBattle = () => {
+    if (!beatSyncRef.current || battleStarted) return
+    
+    console.log('Iniciando batalla...')
+    setBattleStarted(true)
+    
+    // Reproducir el beat
+    if (beatSyncRef.current) {
+      beatSyncRef.current.play()
+      setIsPlaying(true)
+    }
+  }
+  
+  /**
    * Maneja mensajes de sincronización recibidos
    */
   const handleSyncMessage = (message: any) => {
@@ -365,6 +381,48 @@ export default function BattlePage() {
     } else if (message.type === 'stop') {
       beatSyncRef.current?.stop()
       setIsPlaying(false)
+      setCurrentTime(0)
+    } else if (message.type === 'ready') {
+      setOpponentReady(message.ready)
+      console.log('Oponente está ready:', message.ready)
+      // Si ambos están ready y conectados, iniciar batalla
+      if (isReady && message.ready && isConnected) {
+        setTimeout(() => startBattle(), 500) // Pequeño delay para asegurar sincronización
+      }
+    } else if (message.type === 'beat-selected') {
+      // El iniciador seleccionó un beat, cargarlo
+      if (!isInitiator && message.beatUrl) {
+        handleBeatSelect(message.beatUrl)
+      }
+    } else if (message.type === 'start-battle') {
+      // Iniciar batalla cuando ambos estén ready
+      if (isReady && opponentReady) {
+        startBattle()
+      }
+    }
+  }
+  
+  /**
+   * Maneja el click en el botón Ready
+   */
+  const handleReady = () => {
+    if (!webrtcRef.current || !isConnected) {
+      alert('Espera a que la conexión se establezca')
+      return
+    }
+    
+    const newReadyState = !isReady
+    setIsReady(newReadyState)
+    
+    // Enviar estado de ready al otro usuario
+    webrtcRef.current.sendMessage({
+      type: 'ready',
+      ready: newReadyState,
+    })
+    
+    // Si ambos están ready y conectados, iniciar batalla
+    if (newReadyState && opponentReady && isConnected) {
+      setTimeout(() => startBattle(), 500) // Pequeño delay para asegurar sincronización
     }
   }
 
