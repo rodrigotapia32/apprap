@@ -225,6 +225,7 @@ export default function BattlePage() {
     }
 
     // Iniciar sistema de señalización
+    console.log('=== INICIANDO SISTEMA DE SEÑALIZACIÓN ===')
     startSignaling(isInitiator)
   }
 
@@ -233,11 +234,16 @@ export default function BattlePage() {
    * Intercambia ofertas, respuestas e ICE candidates vía API
    */
   const startSignaling = async (isInitiator: boolean) => {
-    if (!webrtcRef.current || !userId) return
+    console.log('startSignaling llamado - isInitiator:', isInitiator, 'userId:', userId, 'webrtcRef:', !!webrtcRef.current)
+    if (!webrtcRef.current || !userId) {
+      console.error('startSignaling abortado - webrtcRef o userId faltante')
+      return
+    }
 
     // Iniciar desde 5 segundos antes para capturar señales que fueron enviadas
     // justo antes de que este usuario empezara a hacer polling
     let lastSignalTime = Date.now() - 5000
+    console.log('lastSignalTime inicial:', lastSignalTime)
 
     // Polling para obtener señales
     const pollSignals = async () => {
