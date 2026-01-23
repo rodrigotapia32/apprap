@@ -33,22 +33,31 @@ Vercel KV (Redis) es necesario para persistir las salas entre invocaciones de fu
 
 **Nota**: Ambas opciones funcionan con el código actual. El código detecta automáticamente las variables de entorno de Redis.
 
-### 2. Configurar Variables de Entorno
+### 2. Conectar el Proyecto
 
-Vercel automáticamente agregará las siguientes variables de entorno a tu proyecto:
+1. En la pantalla de Redis que acabas de crear, haz clic en **"Connect Project"**
+2. Selecciona tu proyecto de la aplicación de batallas de rap
+3. Vercel automáticamente agregará las variables de entorno necesarias
+
+### 3. Variables de Entorno
+
+Vercel automáticamente configurará las siguientes variables de entorno:
 
 **Para Redis del Marketplace:**
-- `KV_REST_API_URL` - URL de la API REST de Redis
+- `REDIS_URL` - URL de conexión a Redis (formato: `redis://...` o `rediss://...`)
+
+**Para Vercel KV tradicional (si lo usas):**
+- `KV_REST_API_URL` - URL de la API REST de KV
 - `KV_REST_API_TOKEN` - Token de autenticación
-- `KV_REST_API_READ_ONLY_TOKEN` - Token de solo lectura (opcional)
 
-**Para Upstash Redis:**
-- `UPSTASH_REDIS_REST_URL` - URL de la API REST
-- `UPSTASH_REDIS_REST_TOKEN` - Token de autenticación
+**Nota:** El código detecta automáticamente qué variables están disponibles y funciona con ambas opciones.
 
-**Nota:** Estas variables se configuran automáticamente en producción. No necesitas hacer nada adicional.
+### 4. Redeploy
 
-**IMPORTANTE**: Si usas Upstash, necesitaremos actualizar el código para usar las variables de Upstash. Por ahora, usa **Redis del Marketplace** para que funcione inmediatamente.
+Después de conectar el proyecto:
+1. Ve a tu proyecto en Vercel Dashboard
+2. Haz clic en **"Redeploy"** o espera a que se despliegue automáticamente
+3. Las variables de entorno se inyectarán automáticamente
 
 ### 3. Para Desarrollo Local
 
