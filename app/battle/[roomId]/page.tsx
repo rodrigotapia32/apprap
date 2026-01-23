@@ -193,7 +193,9 @@ export default function BattlePage() {
   const startSignaling = async (isInitiator: boolean) => {
     if (!webrtcRef.current || !userId) return
 
-    let lastSignalTime = Date.now()
+    // Iniciar desde 5 segundos antes para capturar señales que fueron enviadas
+    // justo antes de que este usuario empezara a hacer polling
+    let lastSignalTime = Date.now() - 5000
 
     // Polling para obtener señales
     const pollSignals = async () => {
@@ -204,7 +206,9 @@ export default function BattlePage() {
         const data = await response.json()
 
         if (data.signals && data.signals.length > 0) {
+          console.log(`Recibidas ${data.signals.length} señales`)
           for (const signal of data.signals) {
+            console.log('Procesando señal:', signal.type)
             await handleSignaling(signal, isInitiator)
             lastSignalTime = Math.max(lastSignalTime, signal.timestamp)
           }
@@ -214,29 +218,40 @@ export default function BattlePage() {
       }
     }
 
+    // Hacer un poll inicial inmediato para capturar señales existentes
+    await pollSignals()
+
     // Poll cada 500ms
     const pollInterval = setInterval(pollSignals, 500)
     signalingPollIntervalRef.current = pollInterval
 
     // Si es iniciador, crear y enviar oferta
+    // Esperar un poco para que el segundo usuario tenga tiempo de empezar el polling
     if (isInitiator) {
-      try {
-        const offer = await webrtcRef.current.createOffer()
-        
-        // Enviar oferta
-        await fetch(`/api/rooms/${roomId}/signaling`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userId,
-            type: 'offer',
-            data: offer,
-          }),
-        })
-      } catch (error) {
-        console.error('Error creando oferta:', error)
-        clearInterval(pollInterval)
-      }
+      console.log('Soy iniciador, creando oferta...')
+      // Esperar 1 segundo antes de enviar la oferta para dar tiempo al segundo usuario
+      setTimeout(async () => {
+        try {
+          const offer = await webrtcRef.current!.createOffer()
+          console.log('Oferta creada, enviando...')
+          
+          // Enviar oferta
+          await fetch(`/api/rooms/${roomId}/signaling`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              userId,
+              type: 'offer',
+              data: offer,
+            }),
+          })
+          console.log('Oferta enviada')
+        } catch (error) {
+          console.error('Error creando oferta:', error)
+        }
+      }, 1000)
+    } else {
+      console.log('Esperando oferta del iniciador...')
     }
   }
 
@@ -249,6 +264,7 @@ export default function BattlePage() {
 
     try {
       if (signal.type === 'offer' && !isInitiator) {
+        console.log('Recibida oferta, creando respuesta...')
         // Recibir oferta y crear respuesta
         const answer = await webrtcRef.current.handleOffer(signal.data)
         
@@ -262,7 +278,9 @@ export default function BattlePage() {
             data: answer,
           }),
         })
+        console.log('Respuesta enviada')
       } else if (signal.type === 'answer' && isInitiator) {
+        console.log('Recibida respuesta, estableciendo conexión...')
         // Recibir respuesta
         await webrtcRef.current.handleAnswer(signal.data)
       } else if (signal.type === 'ice-candidate') {
