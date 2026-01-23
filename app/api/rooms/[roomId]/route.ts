@@ -72,7 +72,7 @@ export async function POST(
 
     const userId = body.userId || `user_${Date.now()}_${Math.random()}`
     
-    // Verificar que la sala existe primero
+    // Verificar que la sala existe primero (sin actualizar actividad)
     let room = await getRoom(resolvedParams.roomId)
     
     // Si la sala no existe, crearla automáticamente
@@ -99,20 +99,38 @@ export async function POST(
     const isReconnecting = room.users.includes(userId)
     
     // Si la sala está llena y no es una reconexión, verificar si hay usuarios inactivos
-    // (usuarios que no han actualizado lastActivity en los últimos 30 segundos)
+    // Estrategia más agresiva: si la sala tiene 2 usuarios pero no hay señales recientes,
+    // asumir que están desconectados y limpiar
     if (room.users.length >= 2 && !isReconnecting) {
       const now = Date.now()
-      const INACTIVE_THRESHOLD = 30 * 1000 // 30 segundos
+      const INACTIVE_THRESHOLD = 15 * 1000 // 15 segundos
       
-      // Filtrar usuarios inactivos (si lastActivity es muy antiguo, asumir que se desconectaron)
-      const activeUsers = room.users.filter((uid, index) => {
-        // Si la sala tiene lastActivity reciente, asumir que los usuarios están activos
-        // Solo limpiar si la sala no ha tenido actividad en mucho tiempo
-        return (now - room.lastActivity) < INACTIVE_THRESHOLD * 2
-      })
+      // Verificar si hay actividad reciente de señalización
+      // Si no hay señales en los últimos 15 segundos, los usuarios probablemente se desconectaron
+      let hasRecentActivity = false
       
-      // Si después de limpiar usuarios inactivos todavía hay 2, rechazar
-      if (activeUsers.length >= 2) {
+      // Revisar si hay señales de señalización recientes
+      for (const [uid, signals] of Object.entries(room.signaling || {})) {
+        if (signals && signals.length > 0) {
+          const lastSignal = signals[signals.length - 1]
+          if (lastSignal && (now - lastSignal.timestamp) < INACTIVE_THRESHOLD) {
+            hasRecentActivity = true
+            break
+          }
+        }
+      }
+      
+      // Si no hay actividad reciente, limpiar todos los usuarios (asumir que se desconectaron)
+      if (!hasRecentActivity) {
+        console.log(`Limpiando usuarios inactivos de sala ${resolvedParams.roomId} - sin actividad reciente`)
+        room.users = []
+        room.lastActivity = Date.now()
+        // Guardar la sala actualizada
+        if (await shouldUseKV()) {
+          await kv.set(getRoomKey(resolvedParams.roomId), room, { ex: Math.floor(ROOM_TIMEOUT / 1000) })
+        }
+      } else {
+        // Si hay actividad reciente, la sala realmente está llena
         return NextResponse.json(
           { 
             error: 'Sala llena',
@@ -123,20 +141,11 @@ export async function POST(
           { status: 400 }
         )
       }
-      
-      // Limpiar usuarios inactivos
-      room.users = activeUsers
-      room.lastActivity = Date.now()
-      // Guardar la sala actualizada
-      if (await shouldUseKV()) {
-        await kv.set(getRoomKey(resolvedParams.roomId), room, { ex: Math.floor(ROOM_TIMEOUT / 1000) })
-      }
-      // Nota: En modo memoria, la sala se actualiza automáticamente al modificar el objeto
     }
     
     const success = await addUserToRoom(resolvedParams.roomId, userId)
     
-    // Obtener la sala actualizada para el conteo correcto
+    // Obtener la sala actualizada para el conteo correcto (sin actualizar actividad)
     const updatedRoom = await getRoom(resolvedParams.roomId)
     
     if (!success) {

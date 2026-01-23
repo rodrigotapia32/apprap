@@ -119,18 +119,18 @@ export async function createRoomWithId(roomId: string): Promise<Room | null> {
 /**
  * Obtiene el estado de una sala
  */
-export async function getRoom(roomId: string): Promise<Room | null> {
+export async function getRoom(roomId: string, updateActivity: boolean = false): Promise<Room | null> {
   if (await shouldUseKV()) {
     const room = await kv.get<Room>(getRoomKey(roomId))
-    if (room) {
-      // Actualizar lastActivity y guardar
+    if (room && updateActivity) {
+      // Solo actualizar lastActivity si se solicita explícitamente
       room.lastActivity = Date.now()
       await kv.set(getRoomKey(roomId), room, { ex: Math.floor(ROOM_TIMEOUT / 1000) })
     }
     return room
   } else {
     const room = memoryRooms.get(roomId)
-    if (room) {
+    if (room && updateActivity) {
       room.lastActivity = Date.now()
     }
     return room || null
