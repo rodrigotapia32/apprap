@@ -150,19 +150,24 @@ async function saveRoom(room: Room): Promise<void> {
 
 /**
  * Agrega un usuario a una sala
+ * Si el usuario ya existe, lo reemplaza (reconexión)
  */
 export async function addUserToRoom(roomId: string, userId: string): Promise<boolean> {
   const room = await getRoom(roomId)
   if (!room) return false
 
-  // Remover userId si ya existe (para evitar duplicados)
-  room.users = room.users.filter(id => id !== userId)
-
-  if (room.users.length >= 2) {
+  // Verificar si el usuario ya está en la sala (reconexión)
+  const isReconnecting = room.users.includes(userId)
+  
+  // Si no es reconexión y la sala está llena, rechazar
+  if (!isReconnecting && room.users.length >= 2) {
     return false // Sala llena
   }
 
-  // Agregar el nuevo usuario
+  // Remover userId si ya existe (para evitar duplicados o actualizar posición)
+  room.users = room.users.filter(id => id !== userId)
+
+  // Agregar el nuevo usuario (o reconectar)
   room.users.push(userId)
   room.lastActivity = Date.now()
   await saveRoom(room)

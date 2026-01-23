@@ -1,5 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getRoom, addUserToRoom, removeUserFromRoom, createRoomWithId } from '@/lib/roomManager'
+import { kv } from '@/lib/kv'
+import { isKVConfigured } from '@/lib/kv'
+
+// Constantes para limpieza
+const ROOM_TIMEOUT = 30 * 60 * 1000 // 30 minutos
+
+function getRoomKey(roomId: string): string {
+  return `room:${roomId}`
+}
+
+async function shouldUseKV(): Promise<boolean> {
+  return await isKVConfigured()
+}
 
 /**
  * GET /api/rooms/[roomId] - Obtiene el estado de una sala específica
@@ -81,23 +94,44 @@ export async function POST(
     }
 
     // Verificar si la sala está llena
-    if (room.users.length >= 2) {
-      // Intentar limpiar usuarios inactivos antes de rechazar
-      // Esto ayuda a remover usuarios "fantasma" que no se limpiaron correctamente
-      const cleanedRoom = await getRoom(resolvedParams.roomId)
-      if (cleanedRoom && cleanedRoom.users.length >= 2) {
+    // Si la sala tiene 2 usuarios pero uno de ellos es el mismo userId que está intentando conectarse,
+    // permitir la reconexión (puede ser que el usuario se desconectó y se está reconectando)
+    const isReconnecting = room.users.includes(userId)
+    
+    // Si la sala está llena y no es una reconexión, verificar si hay usuarios inactivos
+    // (usuarios que no han actualizado lastActivity en los últimos 30 segundos)
+    if (room.users.length >= 2 && !isReconnecting) {
+      const now = Date.now()
+      const INACTIVE_THRESHOLD = 30 * 1000 // 30 segundos
+      
+      // Filtrar usuarios inactivos (si lastActivity es muy antiguo, asumir que se desconectaron)
+      const activeUsers = room.users.filter((uid, index) => {
+        // Si la sala tiene lastActivity reciente, asumir que los usuarios están activos
+        // Solo limpiar si la sala no ha tenido actividad en mucho tiempo
+        return (now - room.lastActivity) < INACTIVE_THRESHOLD * 2
+      })
+      
+      // Si después de limpiar usuarios inactivos todavía hay 2, rechazar
+      if (activeUsers.length >= 2) {
         return NextResponse.json(
           { 
             error: 'Sala llena',
             roomId: resolvedParams.roomId,
-            userCount: cleanedRoom.users.length,
-            message: 'La sala ya tiene 2 usuarios. Si crees que esto es un error, espera unos segundos e intenta de nuevo.'
+            userCount: room.users.length,
+            message: 'La sala ya tiene 2 usuarios activos. Si crees que esto es un error, espera unos segundos e intenta de nuevo.'
           },
           { status: 400 }
         )
       }
-      // Si después de limpiar hay espacio, continuar
-      room = cleanedRoom || room
+      
+      // Limpiar usuarios inactivos
+      room.users = activeUsers
+      room.lastActivity = Date.now()
+      // Guardar la sala actualizada
+      if (await shouldUseKV()) {
+        await kv.set(getRoomKey(resolvedParams.roomId), room, { ex: Math.floor(ROOM_TIMEOUT / 1000) })
+      }
+      // Nota: En modo memoria, la sala se actualiza automáticamente al modificar el objeto
     }
     
     const success = await addUserToRoom(resolvedParams.roomId, userId)
