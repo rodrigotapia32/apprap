@@ -645,16 +645,122 @@ export default function BattlePage() {
         </p>
       </div>
 
-      {/* Selector de beats */}
-      <div style={{ width: '100%', maxWidth: '800px', marginBottom: '1.5rem' }}>
-        <BeatSelector 
-          onBeatSelect={handleBeatSelect}
-          preloadedBeats={[
-            '/beats/beat1.mp3',
-            '/beats/beat2.mp3',
-          ]}
-        />
-      </div>
+      {/* Selector de beats - Solo para el iniciador */}
+      {isInitiator && (
+        <div style={{ width: '100%', maxWidth: '800px', marginBottom: '1.5rem' }}>
+          <BeatSelector 
+            onBeatSelect={handleBeatSelect}
+            preloadedBeats={[
+              '/beats/beat1.mp3',
+              '/beats/beat2.mp3',
+            ]}
+            disabled={battleStarted}
+          />
+        </div>
+      )}
+      
+      {/* Mensaje para el participante */}
+      {!isInitiator && (
+        <div style={{
+          width: '100%',
+          maxWidth: '800px',
+          backgroundColor: 'rgba(255, 255, 255, 0.1)',
+          backdropFilter: 'blur(10px)',
+          padding: '1rem',
+          borderRadius: '10px',
+          marginBottom: '1.5rem',
+          textAlign: 'center',
+        }}>
+          <p style={{ color: 'white', fontSize: '0.9rem' }}>
+            {selectedBeatUrl ? '✓ Beat seleccionado por el creador' : '⏳ Esperando a que el creador seleccione un beat...'}
+          </p>
+        </div>
+      )}
+      
+      {/* Botón Ready y estado */}
+      {isConnected && beatLoaded && (
+        <div style={{
+          width: '100%',
+          maxWidth: '800px',
+          backgroundColor: 'rgba(255, 255, 255, 0.1)',
+          backdropFilter: 'blur(10px)',
+          padding: '1.5rem',
+          borderRadius: '15px',
+          marginBottom: '1.5rem',
+          textAlign: 'center',
+        }}>
+          <h3 style={{ color: 'white', marginBottom: '1rem', fontSize: '1.2rem' }}>
+            Estado de Preparación
+          </h3>
+          
+          <div style={{
+            display: 'flex',
+            justifyContent: 'space-around',
+            marginBottom: '1rem',
+            gap: '1rem',
+          }}>
+            <div style={{ flex: 1 }}>
+              <p style={{ color: 'rgba(255,255,255,0.8)', fontSize: '0.9rem', marginBottom: '0.5rem' }}>
+                {isInitiator ? 'Tú (Creador)' : 'Tú (Participante)'}
+              </p>
+              <div style={{
+                padding: '0.5rem',
+                backgroundColor: isReady ? 'rgba(76, 175, 80, 0.3)' : 'rgba(255, 255, 255, 0.1)',
+                borderRadius: '8px',
+                color: 'white',
+              }}>
+                {isReady ? '✓ Ready' : '⏳ No Ready'}
+              </div>
+            </div>
+            
+            <div style={{ flex: 1 }}>
+              <p style={{ color: 'rgba(255,255,255,0.8)', fontSize: '0.9rem', marginBottom: '0.5rem' }}>
+                {isInitiator ? 'Participante' : 'Creador'}
+              </p>
+              <div style={{
+                padding: '0.5rem',
+                backgroundColor: opponentReady ? 'rgba(76, 175, 80, 0.3)' : 'rgba(255, 255, 255, 0.1)',
+                borderRadius: '8px',
+                color: 'white',
+              }}>
+                {opponentReady ? '✓ Ready' : '⏳ No Ready'}
+              </div>
+            </div>
+          </div>
+          
+          <button
+            onClick={handleReady}
+            disabled={battleStarted}
+            style={{
+              width: '100%',
+              padding: '1rem',
+              fontSize: '1.1rem',
+              fontWeight: 'bold',
+              backgroundColor: isReady 
+                ? 'rgba(244, 67, 54, 0.3)' 
+                : 'rgba(76, 175, 80, 0.3)',
+              border: `2px solid ${isReady ? '#f44336' : '#4CAF50'}`,
+              borderRadius: '10px',
+              color: 'white',
+              cursor: battleStarted ? 'not-allowed' : 'pointer',
+              transition: 'all 0.3s',
+            }}
+          >
+            {battleStarted ? '🎤 Batalla en curso...' : (isReady ? '❌ No Ready' : '✅ Ready')}
+          </button>
+          
+          {isReady && opponentReady && !battleStarted && (
+            <p style={{ 
+              color: '#4CAF50', 
+              marginTop: '1rem', 
+              fontSize: '0.9rem',
+              fontWeight: 'bold',
+            }}>
+              ¡Ambos están ready! La batalla comenzará automáticamente...
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Controles de audio - Solo cuando la batalla ha comenzado */}
       {battleStarted && beatLoaded && (
