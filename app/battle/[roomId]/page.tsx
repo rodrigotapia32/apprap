@@ -242,43 +242,57 @@ export default function BattlePage() {
     // Polling para obtener señales
     const pollSignals = async () => {
       try {
-        const response = await fetch(
-          `/api/rooms/${roomId}/signaling?userId=${userId}&since=${lastSignalTime}`
-        )
+        const url = `/api/rooms/${roomId}/signaling?userId=${userId}&since=${lastSignalTime}`
+        const response = await fetch(url)
+        
+        if (!response.ok) {
+          console.error('Error en respuesta de señales:', response.status)
+          return
+        }
+        
         const data = await response.json()
 
         if (data.signals && data.signals.length > 0) {
-          console.log(`Recibidas ${data.signals.length} señales`)
+          console.log(`✓ Recibidas ${data.signals.length} señal(es)`)
           for (const signal of data.signals) {
-            console.log('Procesando señal:', signal.type)
+            console.log(`  → Procesando señal: ${signal.type} (de: ${signal.from}, timestamp: ${signal.timestamp})`)
             await handleSignaling(signal, isInitiator)
             lastSignalTime = Math.max(lastSignalTime, signal.timestamp)
           }
         }
       } catch (error) {
-        console.error('Error obteniendo señales:', error)
+        console.error('✗ Error obteniendo señales:', error)
       }
     }
 
     // Hacer un poll inicial inmediato para capturar señales existentes
+    console.log('Haciendo poll inicial de señales...')
     await pollSignals()
 
     // Poll cada 500ms
-    const pollInterval = setInterval(pollSignals, 500)
+    const pollInterval = setInterval(() => {
+      pollSignals()
+    }, 500)
     signalingPollIntervalRef.current = pollInterval
+    console.log('Polling de señales iniciado cada 500ms')
 
     // Si es iniciador, crear y enviar oferta
     // Esperar un poco para que el segundo usuario tenga tiempo de empezar el polling
     if (isInitiator) {
-      console.log('Soy iniciador, creando oferta...')
-      // Esperar 1 segundo antes de enviar la oferta para dar tiempo al segundo usuario
+      console.log('Soy iniciador, creando oferta en 2 segundos...')
+      // Esperar 2 segundos antes de enviar la oferta para dar tiempo al segundo usuario
       setTimeout(async () => {
         try {
-          const offer = await webrtcRef.current!.createOffer()
-          console.log('Oferta creada, enviando...')
+          if (!webrtcRef.current) {
+            console.error('WebRTC no está disponible')
+            return
+          }
+          console.log('Creando oferta WebRTC...')
+          const offer = await webrtcRef.current.createOffer()
+          console.log('Oferta creada:', offer.type, offer.sdp?.substring(0, 50) + '...')
           
           // Enviar oferta
-          await fetch(`/api/rooms/${roomId}/signaling`, {
+          const response = await fetch(`/api/rooms/${roomId}/signaling`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -287,13 +301,18 @@ export default function BattlePage() {
               data: offer,
             }),
           })
-          console.log('Oferta enviada')
+          
+          if (response.ok) {
+            console.log('✓ Oferta enviada exitosamente')
+          } else {
+            console.error('✗ Error enviando oferta:', response.status, await response.text())
+          }
         } catch (error) {
-          console.error('Error creando oferta:', error)
+          console.error('✗ Error creando/enviando oferta:', error)
         }
-      }, 1000)
+      }, 2000)
     } else {
-      console.log('Esperando oferta del iniciador...')
+      console.log('Esperando oferta del iniciador... (haciendo polling cada 500ms)')
     }
     
     // Log periódico del estado de conexión
@@ -319,13 +338,13 @@ export default function BattlePage() {
 
     try {
       if (signal.type === 'offer' && !isInitiator) {
-        console.log('Recibida oferta, creando respuesta...')
+        console.log('✓✓✓ OFERTA RECIBIDA - Creando respuesta...')
         // Recibir oferta y crear respuesta
         const answer = await webrtcRef.current.handleOffer(signal.data)
-        console.log('Respuesta creada, estado:', webrtcRef.current.getConnectionState())
+        console.log('✓ Respuesta creada, estado actual:', webrtcRef.current.getConnectionState())
         
         // Enviar respuesta
-        await fetch(`/api/rooms/${roomId}/signaling`, {
+        const response = await fetch(`/api/rooms/${roomId}/signaling`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -334,17 +353,28 @@ export default function BattlePage() {
             data: answer,
           }),
         })
-        console.log('Respuesta enviada')
+        
+        if (response.ok) {
+          console.log('✓✓✓ RESPUESTA ENVIADA EXITOSAMENTE')
+        } else {
+          console.error('✗ Error enviando respuesta:', response.status)
+        }
       } else if (signal.type === 'answer' && isInitiator) {
-        console.log('Recibida respuesta, estableciendo conexión...')
+        console.log('✓✓✓ RESPUESTA RECIBIDA - Estableciendo conexión...')
         // Recibir respuesta
         await webrtcRef.current.handleAnswer(signal.data)
-        console.log('Respuesta procesada, estado:', webrtcRef.current.getConnectionState())
+        const state = webrtcRef.current.getConnectionState()
+        console.log('✓ Respuesta procesada, estado actual:', state)
+        setConnectionState(state)
+        setIsConnected(state === 'connected')
       } else if (signal.type === 'ice-candidate') {
-        console.log('Agregando ICE candidate...')
+        console.log('→ Agregando ICE candidate...')
         // Agregar ICE candidate
         await webrtcRef.current.addIceCandidate(signal.data)
-        console.log('ICE candidate agregado, estado:', webrtcRef.current.getConnectionState())
+        const state = webrtcRef.current.getConnectionState()
+        console.log('✓ ICE candidate agregado, estado:', state)
+        setConnectionState(state)
+        setIsConnected(state === 'connected')
       }
     } catch (error) {
       console.error('Error manejando señal:', error)
